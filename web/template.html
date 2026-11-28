@@ -349,7 +349,7 @@ html.grip-drag,html.grip-drag body{user-select:none}
         </div>
         <p class="hint" id="modeHint"></p>
 
-        <div class="sec"><i></i><h2>系统总耗电</h2></div>
+        <div class="sec"><i></i><h2>系统总用电</h2></div>
         <input class="field" id="power" type="number" inputmode="decimal"
                autocomplete="off" placeholder="例如 1500">
 
@@ -454,7 +454,8 @@ const BATTERIES = [
   {name:"谷底中容电池", power:420,  file:"gudi_mid.png"},
   {name:"谷底高容电池", power:1100, file:"gudi_high.png"},
   {name:"武陵低容电池", power:1600, file:"wuling_low.png"},
-  {name:"武陵中容电池", power:3200, file:"wuling_mid.png"}
+  {name:"武陵中容电池", power:3200, file:"wuling_mid.png"},
+  {name:"武陵高容电池", power:6400, file:"wuling_high.png"}
 ];
 
 const RATES = [6,12,18,24,30];
@@ -579,7 +580,7 @@ function calculate(totalPower, batteryOutput, ratePerMin, preciseMode){
   const lines = [];
   const consume = totalPower - 200;
   if(consume <= 0){
-    lines.push(["系统总耗电不高于系统自带的 200，无需使用电池。", "warn"]);
+    lines.push(["系统总用电不高于系统自带的 200，无需使用电池。", "warn"]);
     return {lines, info:null};
   }
   if(batteryOutput <= 0){
@@ -1627,10 +1628,10 @@ function parsePower(){
 }
 function doCalculate(){
   const raw = $("power").value.trim();
-  if(raw === ""){ showError("请填写「系统总耗电」。"); $("power").focus(); return; }
+  if(raw === ""){ showError("请填写「系统总用电」。"); $("power").focus(); return; }
   const power = parsePower();
   if(power === null){
-    showError("「系统总耗电」需要是大于 0 的整数，例如 1500。");
+    showError("「系统总用电」需要是大于 0 的整数，例如 1500。");
     $("power").focus(); return;
   }
   /* 对齐到 5 的倍数后回填输入框，避免显示与实际不一致 */

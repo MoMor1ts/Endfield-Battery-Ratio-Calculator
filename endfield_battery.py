@@ -10,7 +10,7 @@
     （项目里的 build_exe.bat 已经这么做，双击即可）
 
 界面说明：
-    左侧选择电池种类（下拉框带图片，发电量自动带入）、填写「系统总耗电」，
+    左侧选择电池种类（下拉框带图片，发电量自动带入）、填写「系统总用电」，
     用滑轨选择电池获取速率（6 ~ 30 个/分钟，步进 6），点击「开始计算」
     即可得到配比方案。
 
@@ -101,6 +101,7 @@ BATTERIES = [
     {"name": "谷底高容电池", "power": 1100, "file": "gudi_high.png"},
     {"name": "武陵低容电池", "power": 1600, "file": "wuling_low.png"},
     {"name": "武陵中容电池", "power": 3200, "file": "wuling_mid.png"},
+    {"name": "武陵高容电池", "power": 6400, "file": "wuling_high.png"},
 ]
 
 # 搭建演示用的元件图（文件, 名称, 显示档位）
@@ -111,6 +112,7 @@ BUILD_TILES = [
     ("build_gate_gudi_high.png",   "物品准入口", "big"),
     ("build_gate_wuling_low.png",  "物品准入口", "big"),
     ("build_gate_wuling_mid.png",  "物品准入口", "big"),
+    ("build_gate_wuling_high.png", "物品准入口", "big"),
     ("build_pickup.png",   "仓库取货口", "big"),
     ("build_deposit.png",  "仓库存货口", "big"),
     ("build_thermal.png",  "热能池",     "big"),
@@ -136,7 +138,7 @@ def blueprint_files():
     for base in ("build_belt", "build_corner", "build_splitter", "build_merger"):
         names += [f"{base}_{i}.png" for i in range(4)]
     names += [f"build_corner_m{i}.png" for i in range(4)]
-    # 物品准入口：五种电池各一张
+    # 物品准入口：六种电池各一张
     names += ["build_gate_%s" % b["file"] for b in BATTERIES]
     return names
 
@@ -650,7 +652,7 @@ def calculate(total_power: float, battery_output: float, rate_per_min: int, prec
 
     consume = total_power - 200.0
     if consume <= 0:
-        lines.append(("系统总耗电不高于系统自带的 200，无需使用电池。", "warn"))
+        lines.append(("系统总用电不高于系统自带的 200，无需使用电池。", "warn"))
         return lines, None, None
     if battery_output <= 0:
         lines.append(("单电池发电量必须大于 0。", "error"))
@@ -2354,7 +2356,7 @@ class BatteryApp(tk.Tk):
                                   justify="left", anchor="w", wraplength=self.px(360))
         self.mode_hint.pack(fill="x", pady=(0, self.px(8)))
 
-        self._section(inner, "系统总耗电")
+        self._section(inner, "系统总用电")
         self.total_entry = self._field(inner, self.total_var)
 
         self._section(inner, "电池种类")
@@ -2768,13 +2770,13 @@ class BatteryApp(tk.Tk):
         battery = self.battery_select.current
 
         if not self.total_var.get().strip():
-            self._fail("请填写「系统总耗电」。")
+            self._fail("请填写「系统总用电」。")
             self.total_entry.focus_set()
             return
 
         total_power = self._parse_total()
         if total_power is None:
-            self._fail("「系统总耗电」需要是大于 0 的整数，例如 1500。")
+            self._fail("「系统总用电」需要是大于 0 的整数，例如 1500。")
             self.total_entry.focus_set()
             return
         # 游戏内设备耗电都是 5 的倍数，总耗电也必然是 5 的倍数：自动对齐并回填

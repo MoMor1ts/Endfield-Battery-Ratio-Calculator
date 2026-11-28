@@ -15,7 +15,7 @@ TEMPLATE = os.path.join(HERE, "template.html")
 OUT = os.path.join(HERE, "index.html")
 
 FILES = ["gudi_low.png", "gudi_mid.png", "gudi_high.png",
-         "wuling_low.png", "wuling_mid.png", "logo.png",
+         "wuling_low.png", "wuling_mid.png", "wuling_high.png", "logo.png",
          "build_pickup.png", "build_deposit.png", "build_thermal.png", "build_thermal_big.png",
          "build_bridge.png",
          "build_belt_0.png", "build_belt_1.png", "build_belt_2.png", "build_belt_3.png",
@@ -24,7 +24,7 @@ FILES = ["gudi_low.png", "gudi_mid.png", "gudi_high.png",
          "build_splitter_0.png", "build_splitter_1.png", "build_splitter_2.png", "build_splitter_3.png",
          "build_merger_0.png", "build_merger_1.png", "build_merger_2.png", "build_merger_3.png",
          "build_gate_gudi_low.png", "build_gate_gudi_mid.png", "build_gate_gudi_high.png",
-         "build_gate_wuling_low.png", "build_gate_wuling_mid.png",
+         "build_gate_wuling_low.png", "build_gate_wuling_mid.png", "build_gate_wuling_high.png",
          "build_splitter.png", "build_merger.png", "build_belt.png", "build_corner.png"]
 
 
