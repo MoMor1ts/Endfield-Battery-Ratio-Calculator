@@ -616,22 +616,37 @@ function calculate(totalPower, batteryOutput, ratePerMin, preciseMode){
 
   /* ③ 间隔时间按电池获取速率换算成“比例” */
   const ratioTarget = interval * ratePerMin / 60;
-  lines.push([`应每隔 ${interval} 秒使用一次电池，`
-            + `按 ${ratePerMin} 个/分钟换算的比例为 ${Math.trunc(ratioTarget)}。`, "body"]);
 
   if(preciseMode){
     let ratio = Math.max(Math.trunc(ratioTarget), 1);
     let buildInterval = interval;      /* 搭建演示里显示的目标间隔 */
+    let depthWarning = null;
     if(!ratioBuildable(ratio, ratePerMin, batteryOutput, interval)){
       const original = ratio;
       while(ratio > 2 && !ratioBuildable(ratio, ratePerMin, batteryOutput, interval)) ratio--;
       if(ratio !== original){
-        lines.push([`比例 ${original} 的质数分解层数过多、实际意义较小；`
-          + `已改用接近的 ${ratio}（${factorText(ratio)}）代替。`, "warn"]);
+        depthWarning = `比例 ${original} 的质数分解层数过多、实际意义较小；`
+          + `已改用接近的 ${ratio}（${factorText(ratio)}）代替。`;
         /* 比例下调后，搭建演示的目标间隔也跟着改成下调后的时间 */
         buildInterval = ratio * model;
       }
     }
+    /* 实际间隔时间 = 实际比例 × 每个电池的间隔；理论值用前面算出的目标间隔 */
+    const actualInterval = ratio * model;
+    lines.push([`应每隔 ${interval} 秒使用一次电池，按 ${ratePerMin} 个/分钟换算的比例为 ${Math.trunc(ratioTarget)}`
+              + `，实际间隔时间为 ${fmtNum(actualInterval)} 秒。`, "body"]);
+    if(depthWarning) lines.push([depthWarning, "warn"]);
+    /* 每周期剩余电量 = 40×(发电量−用电量) − (间隔时间−40)×耗电量，
+       并以 100000 为系统储电上限 */
+    const remainPct = (t) => {
+      const charged = 40 * (batteryOutput - gap);
+      if(charged < 100000){          /* 系统储电上限为 100000 */
+        return (charged - (t - 40) * gap) / 100000 * 100;
+      }
+      return (100000 - (t - 40) * gap) / 100000 * 100;
+    };
+    lines.push([`每周期系统理论剩余电量为 ${fmtNum(remainPct(interval))}%，`
+              + `实际剩余电量为 ${fmtNum(remainPct(actualInterval))}%`, "body"]);
     lines.push(["因子分解", "section"]);
     lines.push(...formatOutputLines(ratio));
     lines.push([`一小时理论消耗 ${total + 1} 个电池`, "accent"]);
@@ -641,6 +656,9 @@ function calculate(totalPower, batteryOutput, ratePerMin, preciseMode){
       interval: buildInterval, timeSec, deadline, ratio,
       factors:dec.factors, rules:dec.rules, hour:total + 1
     }};
+  }else{
+    lines.push([`应每隔 ${interval} 秒使用一次电池，`
+              + `按 ${ratePerMin} 个/分钟换算的比例为 ${Math.trunc(ratioTarget)}。`, "body"]);
   }
 
   const searchMax = Math.max(ratioTarget, 1);
@@ -734,12 +752,12 @@ class Blueprint {
    块里每个分流器都要向上输出（占一个口），顶上那个还要管本块回流，
    所以口多的必须摆上面。 */
 function topPorts(p){
-  const seq = factorSeq(p + 1, false);
+  const seq = factorSeq(p + 1);
   const last = seq[seq.length - 1];
   return last <= 3 ? last : topPorts(last);
 }
 
-function factorSeq(n, wrap){
+function factorSeq(n){
   /* 因子链顺序（从下往上）：
      1) 输出口多的排上面 —— 3 分比 2 分多一个口；比到块时看这个块最上面那个分流器；
      2) 输出口数量相同的，先摆较大的那个质数（大的靠下）。
@@ -752,20 +770,18 @@ function factorSeq(n, wrap){
   [2, 3].forEach(p => {
     if(m.has(p)) for(let i = 0; i < m.get(p); i++) seq.push(p);
   });
-  const portCount = (f) => (f <= 3 && !wrap) ? f : topPorts(f);
+  const portCount = (f) => (f <= 3) ? f : topPorts(f);
   return seq.sort((a, b) => (portCount(a) - portCount(b)) || (b - a));
 }
 
 /* 块占行数：回流汇流器 1 格 + 因子链（嵌套质数递归）
-   wrap=true 时每个因子再包一层“改”结构（组成回路层数 +1） */
-/* 块占行数：回流汇流器 1 格 + 因子链（嵌套质数递归）
    borrow=true 时本块复用父块的汇流器，自己不再占那一格 */
-function blockHeight(p, wrap, buf, borrow){
+function blockHeight(p, buf, borrow){
   let h = borrow ? 0 : 1 + (buf || 0);
-  factorSeq(p + 1, wrap).forEach((f, i) => {
-    if(f > 3 || wrap){
+  factorSeq(p + 1).forEach((f, i) => {
+    if(f > 3){
       /* 第一个因子就坐在本块的汇流器上（复用），其余都在分流器之上 */
-      h += blockHeight(f, false, i === 0 ? 0 : 1, i === 0);
+      h += blockHeight(f, i === 0 ? 0 : 1, i === 0);
     }else{
       h += 1;
     }
@@ -790,7 +806,7 @@ function leadsToLane(bp, geo, row, lane){
 
 /* 摆一个质数分流器块（嵌套质数递归展开）
    返回 {row, lastRow, freeAt} */
-function placeBlock(bp, base, p, geo, level, needOutput, wrap, buf, rate, ascending, borrow){
+function placeBlock(bp, base, p, geo, level, needOutput, buf, rate, ascending, borrow){
   level = level || 0;
   const lane = geo.fb(level);
   const fbSide = (lane < geo.chain) ? DIR_W : DIR_E;
@@ -812,12 +828,12 @@ function placeBlock(bp, base, p, geo, level, needOutput, wrap, buf, rate, ascend
     row -= 1;
   }
 
-  const factors = factorSeq(p + 1, wrap);
+  const factors = factorSeq(p + 1);
   let lastRow = fbRow, freeAt = null, fbOk = true;
   for(let i = 0; i < factors.length; i++){
     const f = factors[i];
     const isLast = (i === factors.length - 1);
-    if(f <= 3 && !wrap){
+    if(f <= 3){
       bp.device(geo.chain, row, "splitter", 0, f + " 分");
       if(isLast){
         leadsToLane(bp, geo, row, lane);
@@ -840,7 +856,7 @@ function placeBlock(bp, base, p, geo, level, needOutput, wrap, buf, rate, ascend
       row -= 1;
     }else{
       /* 嵌套子块：第一个因子下面接着本块的汇流器（直接复用），其余坐在分流器上 */
-      const sub = placeBlock(bp, row, f, geo, level + 1, isLast, false,
+      const sub = placeBlock(bp, row, f, geo, level + 1, isLast,
                              (i === 0) ? 0 : 1, null, ascending, i === 0);
       row = sub.row; lastRow = sub.lastRow;
       if(!isLast) continue;
@@ -898,10 +914,10 @@ function needsInner(p){
 /* 全速双份：两份并行块，返回 {mergeRow, splitRow} */
 function placeDoubleBlocks(bp, bottom, p, ga, gb, buf){
   /* 副本里 2 分靠前、3 分靠后更省空间 */
-  const rows = blockHeight(p, false, buf, null, true);
+  const rows = blockHeight(p, buf);
   const top = bottom - rows + 1;
-  placeBlock(bp, bottom, p, ga, 0, false, false, buf, null, true);
-  placeBlock(bp, bottom, p, gb, 0, false, false, buf, null, true);
+  placeBlock(bp, bottom, p, ga, 0, false, buf, null, true);
+  placeBlock(bp, bottom, p, gb, 0, false, buf, null, true);
   return {mergeRow: top - 1, splitRow: bottom + 1};
 }
 
@@ -1174,9 +1190,9 @@ function buildBlueprint(info){
   });
   let restRows = 0;
   rest.forEach(([k, v], i) => {
-    restRows += (k === "n") ? 1 : blockHeight(v, leadDouble, stageBufs[i]);
+    restRows += (k === "n") ? 1 : blockHeight(v, stageBufs[i]);
   });
-  const leadRows = leadDouble ? blockHeight(lead[1], false, 0) + 3 : 0;  /* 二分 + 两份 + 合流 */
+  const leadRows = leadDouble ? blockHeight(lead[1], 0) + 3 : 0;  /* 二分 + 两份 + 合流 */
   const chainRows = leadRows + restRows + 1;                   /* +1 给取货口上的物品准入口 */
   const chainTop = 2;
   const chainBottom = chainTop + chainRows - 1;
@@ -1211,8 +1227,8 @@ function buildBlueprint(info){
       if(value >= 3) emitDump(bp, geo, r, DIR_E);
       r -= 1;
     }else{
-      /* 组合接法下游的质数块：因子逐级包一层“改”结构，把回路层数推成偶数 */
-      const res = placeBlock(bp, r, value, geo, 0, false, leadDouble, stageBufs[i]);
+      /* 组合接法下游的质数块按普通接法展开（不再逐级包裹成偶数层） */
+      const res = placeBlock(bp, r, value, geo, 0, false, stageBufs[i]);
       r = res.row;
     }
   });

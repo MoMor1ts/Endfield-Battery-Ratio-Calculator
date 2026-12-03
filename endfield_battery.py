@@ -686,8 +686,6 @@ def calculate(total_power: float, battery_output: float, rate_per_min: int, prec
 
     # ---- ③ 间隔时间按电池获取速率换算成“比例” ----
     ratio_target = interval * rate_per_min / 60.0
-    lines.append((f"应每隔 {interval} 秒使用一次电池，"
-                  f"按 {rate_per_min} 个/分钟换算的比例为 {int(ratio_target)}。", "body"))
 
     if precise_mode:
         ratio = max(int(ratio_target), 1)
@@ -697,16 +695,39 @@ def calculate(total_power: float, battery_output: float, rate_per_min: int, prec
             """是否可接受：只看质数分解层数（层数过多时实际意义较小）"""
             return n >= 2 and _ratio_depth(n) <= MAX_DEPTH
 
+        depth_warning = None
         if not _ok(ratio):
             original = ratio
             while ratio > 2 and not _ok(ratio):
                 ratio -= 1
             if ratio != original:
-                lines.append((
+                depth_warning = (
                     f"比例 {original} 的质数分解层数过多、实际意义较小；"
-                    f"已改用接近的 {ratio}（{_factor_text(ratio)}）代替。", "warn"))
+                    f"已改用接近的 {ratio}（{_factor_text(ratio)}）代替。")
                 # 比例下调后，搭建演示的目标间隔也跟着改成下调后的时间
                 build_interval = ratio * model
+
+        # 实际间隔时间 = 实际比例 × 每个电池的间隔；理论值用前面算出的目标间隔
+        actual_interval = ratio * model
+        lines.append((f"应每隔 {interval} 秒使用一次电池，"
+                      f"按 {rate_per_min} 个/分钟换算的比例为 {int(ratio_target)}"
+                      f"，实际间隔时间为 {fmt_num(actual_interval)} 秒。", "body"))
+        if depth_warning:
+            lines.append((depth_warning, "warn"))
+
+        def _remain_pct(t):
+            """每周期系统剩余电量百分比（以 100000 为 100%）
+            = (40×(每秒发电量−每秒用电量) − (间隔时间−40)×每秒耗电量) / 100000×100%，
+            每秒用电量、每秒耗电量都取掉电期间的净耗电 gap。"""
+            if 40 * (battery_output - gap) < 100000:    #系统储电上限为100000
+                return (40 * (battery_output - gap) - (t - 40) * gap) / 100000.0 * 100.0
+            elif 40 * (battery_output - gap) >= 100000:
+                return (100000 - (t - 40) * gap) / 100000.0 * 100.0
+
+        lines.append((
+            f"每周期系统理论剩余电量为 {fmt_num(_remain_pct(interval))}%，"
+            f"实际剩余电量为 {fmt_num(_remain_pct(actual_interval))}%", "body"))
+
         lines.append(("因子分解", "section"))
         lines.extend(format_output_lines(ratio))
         lines.append((f"一小时理论消耗 {total + 1} 个电池", "accent"))
@@ -720,6 +741,9 @@ def calculate(total_power: float, battery_output: float, rate_per_min: int, prec
             "hour": total + 1,
         }
         return lines, f"{number} 个电池 · 1 小时约 {total + 1} 个", info
+
+    lines.append((f"应每隔 {interval} 秒使用一次电池，"
+                  f"按 {rate_per_min} 个/分钟换算的比例为 {int(ratio_target)}。", "body"))
 
     search_max = max(ratio_target, 1)
     max3 = int(math.log(search_max, 3))
@@ -847,19 +871,18 @@ def _top_ports(p):
 
     块里每个分流器都要向上输出（占一个口），顶上那个还要同时管本块回流，
     所以口多的必须摆上面。"""
-    last = _factor_seq(p + 1, False)[-1]
+    last = _factor_seq(p + 1)[-1]
     return last if last <= 3 else _top_ports(last)
 
 
-def _factor_seq(n, wrap=False):
+def _factor_seq(n):
     """因子链顺序（从下往上）
 
     规则（实测）：
       1) 输出口多的排上面 —— 3 分比 2 分多一个口；比到块时，看这个块最上面
          那个分流器有几个口。这样顶上才有口同时给"本块回流 + 向上输出"。
       2) 输出口数量相同的，先摆较大的那个质数（大的靠下）。
-    例：13 分 = 三个 2 分组成的 7 分块（顶上是个 2 分）在下，再串一个 2 分在上；
-        5 分套了偶数层包裹后，3 分块（顶上 2 分）在下、2 分块（顶上 3 分）在上。
+    例：13 分 = 三个 2 分组成的 7 分块（顶上是个 2 分）在下，再串一个 2 分在上。
     """
     primes = prime_factorization(n)
     seq = []
@@ -870,16 +893,16 @@ def _factor_seq(n, wrap=False):
             seq += [prime] * primes[prime]
 
     def port_count(f):
-        if f <= 3 and not wrap:
+        if f <= 3:
             return f                          # 普通 2 分 / 3 分
-        return _top_ports(f)                  # 包了一层的子块
+        return _top_ports(f)                  # 嵌套的质数块
 
     return sorted(seq, key=lambda f: (port_count(f), -f))
 
 
 # ---------------------------------------------------------------- 块的几何
-def _block_height(p, wrap=False, buf=0, borrow=False):
-    """块占的行数；wrap=True 时每个因子都再包一层"改"结构（层数 +1）
+def _block_height(p, buf=0, borrow=False):
+    """块占的行数
 
     buf：本块汇流器下面要不要留一格传送带缓冲。
     主链上"分流器 -> 汇流器"直接相邻时必须留：质数分流器的回流会把汇流器堵住，
@@ -889,10 +912,10 @@ def _block_height(p, wrap=False, buf=0, borrow=False):
     （汇流器串联等价于一个汇流器：主链 + 本块回流 + 父块回流，正好 S/W/E 三个口）。
     """
     h = 0 if borrow else 1 + (buf or 0)      # 回流汇流器（+ 缓冲区格数）
-    for i, f in enumerate(_factor_seq(p + 1, wrap)):
-        if f > 3 or wrap:
+    for i, f in enumerate(_factor_seq(p + 1)):
+        if f > 3:
             # 第一个因子下面就是本块的汇流器（复用，不再单独立），其余都在分流器之上
-            h += _block_height(f, False, 0 if i == 0 else 1, borrow=(i == 0))
+            h += _block_height(f, 0 if i == 0 else 1, borrow=(i == 0))
         else:
             h += 1
     return h
@@ -917,7 +940,7 @@ def _emit_dump(bp, geo, row, side):
     bp.dump(row, geo.chain, side, lane)
 
 
-def _place_block(bp, base, p, geo, level=0, need_output=False, wrap=False, buf=0,
+def _place_block(bp, base, p, geo, level=0, need_output=False, buf=0,
                  rate=None, ascending=False, borrow=False):
     """摆一个质数分流器块（嵌套质数递归展开）
 
@@ -944,13 +967,13 @@ def _place_block(bp, base, p, geo, level=0, need_output=False, wrap=False, buf=0
         fb_row = row
         row -= 1
 
-    factors = _factor_seq(p + 1, wrap)
+    factors = _factor_seq(p + 1)
     last_row = fb_row
     free_at = None
     fb_ok = True
     for i, f in enumerate(factors):
         is_last = (i == len(factors) - 1)
-        if f <= 3 and not wrap:
+        if f <= 3:
             bp.device(geo.chain, row, "splitter", 0, "%d 分" % f)
             if is_last:
                 _leads_to_lane(bp, geo, row, lane)
@@ -1060,7 +1083,7 @@ def _needs_inner(p):
 
 def _place_double_blocks(bp, bottom, p, ga, gb, buf=0):
     """两份并行块（副本里 2 分靠前、3 分靠后更省空间）；返回 (合流行, 二分行)"""
-    rows = _block_height(p, False, buf)
+    rows = _block_height(p, buf)
     top = bottom - rows + 1
     _place_block(bp, bottom, p, ga, 0, buf=buf, ascending=True)
     _place_block(bp, bottom, p, gb, 0, buf=buf, ascending=True)
@@ -1364,8 +1387,8 @@ def build_blueprint(info):
         if kind == "n":
             rest_rows += 1
         else:
-            rest_rows += _block_height(value, lead_double, b)
-    lead_rows = (_block_height(lead[1], False, 0) + 3) if lead_double else 0
+            rest_rows += _block_height(value, b)
+    lead_rows = (_block_height(lead[1], 0) + 3) if lead_double else 0
     chain_rows = lead_rows + rest_rows + 1              # +1 给物品准入口
     chain_top = 2
     chain_bottom = chain_top + chain_rows - 1
@@ -1403,8 +1426,8 @@ def build_blueprint(info):
                 _emit_dump(bp, geo, r, DIR_E)
             r -= 1
         else:
-            # 组合接法下游的质数块：因子逐级包一层"改"结构，把回路层数推成偶数
-            r = _place_block(bp, r, value, geo, 0, wrap=lead_double, buf=b)[0]
+            # 组合接法下游的质数块按普通接法展开（不再逐级包裹成偶数层）
+            r = _place_block(bp, r, value, geo, 0, buf=b)[0]
 
     # ---- 分支：多余出口 + 三分补口 -> 两侧返货通道 ----
     joins = _draw_dumps(bp)
